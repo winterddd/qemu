@@ -36,6 +36,7 @@
 #include "cpu_bits.h"
 #include "debug.h"
 #include "pmp.h"
+#include "poison.h"
 
 int riscv_env_mmu_index(CPURISCVState *env, bool ifetch)
 {
@@ -1873,6 +1874,43 @@ bool riscv_cpu_tlb_fill(CPUState *cs, vaddr address, int size,
     }
 
     if (ret == TRANSLATE_SUCCESS) {
+        /* Check for memory poison before setting TLB */
+        RISCVPoisonType poison_type;
+        switch (access_type) {
+        case MMU_INST_FETCH:
+            poison_type = RISCV_POISON_TYPE_EXEC;
+            break;
+        case MMU_DATA_LOAD:
+            poison_type = RISCV_POISON_TYPE_READ;
+            break;
+        case MMU_DATA_STORE:
+            poison_type = RISCV_POISON_TYPE_WRITE;
+            break;
+        default:
+            poison_type = RISCV_POISON_TYPE_ALL;
+            break;
+        }
+        
+        if (riscv_poison_check_access(pa, poison_type)) {
+            qemu_log_mask(CPU_LOG_MMU, 
+                         "Memory poison triggered at PA " HWADDR_FMT_plx 
+                         " for %s access\n", pa, 
+                         (poison_type == RISCV_POISON_TYPE_READ) ? "read" :
+                         (poison_type == RISCV_POISON_TYPE_WRITE) ? "write" :
+                         (poison_type == RISCV_POISON_TYPE_EXEC) ? "exec" : "unknown");
+            
+            /* Set badaddr for xtval register according to RISC-V spec:
+             * xtval should contain the virtual address that attempted to access corrupted data
+             */
+            env->badaddr = address;
+            
+            /* Trigger hardware error exception */
+            if (!probe) {
+                riscv_raise_exception(env, RISCV_EXCP_HW_ERR, retaddr);
+            }
+            return false;
+        }
+        
         tlb_set_page(cs, address & ~(tlb_size - 1), pa & ~(tlb_size - 1),
                      prot, mmu_idx, tlb_size);
         return true;
@@ -2254,6 +2292,12 @@ void riscv_cpu_do_interrupt(CPUState *cs)
             break;
         case RISCV_EXCP_SW_CHECK:
             tval = env->sw_check_code;
+            break;
+        case RISCV_EXCP_HW_ERR:
+            /* Hardware error exception: set tval to virtual address that attempted to access corrupted data
+             * or 0 according to RISC-V privileged spec v1.13
+             */
+            tval = env->badaddr;
             break;
         default:
             break;

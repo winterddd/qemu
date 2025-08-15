@@ -61,4 +61,11 @@ void hmp_gva2gpa(Monitor *mon, const QDict *qdict);
 void hmp_gpa2hva(Monitor *mon, const QDict *qdict);
 void hmp_gpa2hpa(Monitor *mon, const QDict *qdict);
 
+/* RISC-V poison memory management */
+void hmp_poison_add(Monitor *mon, const QDict *qdict);
+void hmp_poison_remove(Monitor *mon, const QDict *qdict);
+void hmp_poison_list(Monitor *mon, const QDict *qdict);
+void hmp_poison_clear(Monitor *mon, const QDict *qdict);
+void hmp_poison_enable(Monitor *mon, const QDict *qdict);
+
 #endif /* MONITOR_HMP_TARGET_H */

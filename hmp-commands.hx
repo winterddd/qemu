@@ -1862,3 +1862,72 @@ SRST
   List event channels in the guest
 ERST
 #endif
+
+#if defined(TARGET_RISCV)
+    {
+        .name       = "poison_add",
+        .args_type  = "addr:l,type:s?,name:s?",
+        .params     = "addr [type] [name]",
+        .help       = "add a memory poison address",
+        .cmd        = hmp_poison_add,
+    },
+
+SRST
+``poison_add`` *addr* [*type*] [*name*]
+  Add a memory poison address at *addr*.
+  Optional *type* can be 'read', 'write', 'exec', or 'all' (default).
+  Optional *name* specifies a human-readable name for the address.
+ERST
+
+    {
+        .name       = "poison_remove",
+        .args_type  = "index:i",
+        .params     = "index",
+        .help       = "remove a memory poison address by index",
+        .cmd        = hmp_poison_remove,
+    },
+
+SRST
+``poison_remove`` *index*
+  Remove the memory poison address at the specified *index*.
+ERST
+
+    {
+        .name       = "poison_list",
+        .args_type  = "",
+        .params     = "",
+        .help       = "list all memory poison addresses",
+        .cmd        = hmp_poison_list,
+    },
+
+SRST
+``poison_list``
+  List all active memory poison addresses with their details.
+ERST
+
+    {
+        .name       = "poison_clear",
+        .args_type  = "",
+        .params     = "",
+        .help       = "clear all memory poison addresses",
+        .cmd        = hmp_poison_clear,
+    },
+
+SRST
+``poison_clear``
+  Clear all memory poison addresses.
+ERST
+
+    {
+        .name       = "poison_enable",
+        .args_type  = "enable:b",
+        .params     = "on|off",
+        .help       = "enable or disable memory poison functionality",
+        .cmd        = hmp_poison_enable,
+    },
+
+SRST
+``poison_enable`` *on|off*
+  Enable or disable the memory poison functionality.
+ERST
+#endif

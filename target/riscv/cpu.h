@@ -35,6 +35,9 @@
 #include "qapi/qapi-types-common.h"
 #include "cpu-qom.h"
 
+/* Forward declaration for poison functionality */
+struct RISCVPoisonContext;
+
 typedef struct CPUArchState CPURISCVState;
 
 #define CPU_RESOLVING_TYPE TYPE_RISCV_CPU

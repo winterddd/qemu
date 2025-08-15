@@ -23,6 +23,7 @@
 #include "qemu/log.h"
 #include "cpu.h"
 #include "cpu_vendorid.h"
+#include "poison.h"
 #include "internals.h"
 #include "qapi/error.h"
 #include "qapi/visitor.h"
@@ -1144,6 +1145,9 @@ static void riscv_cpu_init(Object *obj)
 #endif
 
     accel_cpu_instance_init(CPU(obj));
+    
+    /* Initialize global poison context (only once) */
+    riscv_poison_init_global();
 }
 
 typedef struct misa_ext_info {

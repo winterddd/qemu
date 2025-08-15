@@ -23,6 +23,8 @@
 #include "cpu_bits.h"
 #include "monitor/monitor.h"
 #include "monitor/hmp-target.h"
+#include "poison.h"
+#include "qobject/qdict.h"
 
 #ifdef TARGET_RISCV64
 #define PTE_HEADER_FIELDS       "vaddr            paddr            "\
@@ -235,4 +237,112 @@ void hmp_info_mem(Monitor *mon, const QDict *qdict)
     }
 
     mem_info_svxx(mon, env);
+}
+
+/* Poison memory management commands */
+void hmp_poison_add(Monitor *mon, const QDict *qdict)
+{
+    uint64_t addr = qdict_get_int(qdict, "addr");
+    const char *type_str = qdict_get_try_str(qdict, "type");
+    const char *name = qdict_get_try_str(qdict, "name");
+    RISCVPoisonType type = RISCV_POISON_TYPE_ALL;
+    int index;
+    
+    /* Parse access type */
+    if (type_str) {
+        if (strcmp(type_str, "read") == 0) {
+            type = RISCV_POISON_TYPE_READ;
+        } else if (strcmp(type_str, "write") == 0) {
+            type = RISCV_POISON_TYPE_WRITE;
+        } else if (strcmp(type_str, "exec") == 0) {
+            type = RISCV_POISON_TYPE_EXEC;
+        } else if (strcmp(type_str, "all") == 0) {
+            type = RISCV_POISON_TYPE_ALL;
+        } else {
+            monitor_printf(mon, "Invalid access type '%s'. Use: read, write, exec, all\n", type_str);
+            return;
+        }
+    }
+    
+    index = riscv_poison_add_address(addr, type, name);
+    if (index >= 0) {
+        monitor_printf(mon, "Added poison address [%d]: 0x%lx, type=%s, name=%s\n",
+                      index, addr,
+                      (type == RISCV_POISON_TYPE_READ) ? "read" :
+                      (type == RISCV_POISON_TYPE_WRITE) ? "write" :
+                      (type == RISCV_POISON_TYPE_EXEC) ? "exec" : "all",
+                      name ? name : "<unnamed>");
+    } else {
+        monitor_printf(mon, "Failed to add poison address\n");
+    }
+}
+
+void hmp_poison_remove(Monitor *mon, const QDict *qdict)
+{
+    int index = qdict_get_int(qdict, "index");
+    
+    if (riscv_poison_remove_address(index)) {
+        monitor_printf(mon, "Removed poison address [%d]\n", index);
+    } else {
+        monitor_printf(mon, "Failed to remove poison address [%d]\n", index);
+    }
+}
+
+void hmp_poison_list(Monitor *mon, const QDict *qdict)
+{
+    RISCVPoisonAddress poison_addr;
+    int num_addresses;
+    
+    num_addresses = riscv_poison_get_num_addresses();
+    monitor_printf(mon, "Poison functionality: %s\n", 
+                   riscv_poison_is_enabled() ? "enabled" : "disabled");
+    monitor_printf(mon, "Active poison addresses: %d\n", num_addresses);
+    
+    if (num_addresses == 0) {
+        monitor_printf(mon, "No poison addresses configured\n");
+        return;
+    }
+    
+    monitor_printf(mon, "Index | Address       | Type  | Name\n");
+    monitor_printf(mon, "------|---------------|-------|----------\n");
+    
+    for (int i = 0; i < RISCV_POISON_MAX_ADDRESSES; i++) {
+        if (riscv_poison_get_address(i, &poison_addr)) {
+            const char *type_str;
+            switch (poison_addr.type) {
+            case RISCV_POISON_TYPE_READ:
+                type_str = "read";
+                break;
+            case RISCV_POISON_TYPE_WRITE:
+                type_str = "write";
+                break;
+            case RISCV_POISON_TYPE_EXEC:
+                type_str = "exec";
+                break;
+            case RISCV_POISON_TYPE_ALL:
+                type_str = "all";
+                break;
+            default:
+                type_str = "mixed";
+                break;
+            }
+            monitor_printf(mon, "  %2d  | 0x%012lx | %-5s | %s\n",
+                          i, poison_addr.addr, 
+                          type_str, poison_addr.name);
+        }
+    }
+}
+
+void hmp_poison_clear(Monitor *mon, const QDict *qdict)
+{
+    riscv_poison_clear_all();
+    monitor_printf(mon, "All poison addresses cleared\n");
+}
+
+void hmp_poison_enable(Monitor *mon, const QDict *qdict)
+{
+    bool enable = qdict_get_bool(qdict, "enable");
+    
+    riscv_poison_set_enabled(enable);
+    monitor_printf(mon, "Poison functionality %s\n", enable ? "enabled" : "disabled");
 }

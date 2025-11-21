@@ -93,6 +93,7 @@
 #include "hw/cxl/cxl.h"
 #include "hw/cxl/cxl_host.h"
 #include "qemu/guest-random.h"
+#include "hw/arm/error_record_dram.h"
 
 static GlobalProperty arm_virt_compat[] = {
     { TYPE_VIRTIO_IOMMU_PCI, "aw-bits", "48" },
@@ -194,6 +195,8 @@ static const MemMapEntry base_memmap[] = {
     [VIRT_PVTIME] =             { 0x090a0000, 0x00010000 },
     [VIRT_SECURE_GPIO] =        { 0x090b0000, 0x00001000 },
     [VIRT_ACPI_PCIHP] =         { 0x090c0000, ACPI_PCIHP_SIZE },
+    [VIRT_ERROR_RECORD_DRAM] =  { 0x090d0000, 0x00100000 },
+    [VIRT_ERROR_RECORD_CMN] =   { 0x09200000, 0x00100000 },
     [VIRT_MMIO] =               { 0x0a000000, 0x00000200 },
     /* ...repeating for a total of NUM_VIRTIO_TRANSPORTS, each of that size */
     [VIRT_PLATFORM_BUS] =       { 0x0c000000, 0x02000000 },
@@ -245,6 +248,8 @@ static const int a15irqmap[] = {
     [VIRT_GPIO] = 7,
     [VIRT_UART1] = 8,
     [VIRT_ACPI_GED] = 9,
+    [VIRT_ERROR_RECORD_DRAM] =  12,
+    [VIRT_ERROR_RECORD_CMN] =  13,
     [VIRT_MMIO] = 16, /* ...to 16 + NUM_VIRTIO_TRANSPORTS - 1 */
     [VIRT_GIC_V2M] = 48, /* ...to 48 + NUM_GICV2M_SPIS - 1 */
     [VIRT_SMMU] = 74,    /* ...to 74 + NUM_SMMU_IRQS - 1 */
@@ -2200,6 +2205,31 @@ static void virt_post_cpus_gic_realized(VirtMachineState *vms,
     }
 }
 
+static void create_error_record_dram(VirtMachineState *vms)
+{
+    DeviceState *dev;
+    ErrorRecordDramState *s;
+    SysBusDevice *sysbus_dev;
+    
+    dev = qdev_new(TYPE_ERROR_RECORD_DRAM);
+    sysbus_dev = SYS_BUS_DEVICE(dev);
+    s = ERROR_RECORD_DRAM(dev);
+    s->type = DRAM;
+    
+    sysbus_realize_and_unref(sysbus_dev, &error_fatal);
+    sysbus_mmio_map(sysbus_dev, 0, vms->memmap[VIRT_ERROR_RECORD_DRAM].base);
+    sysbus_connect_irq(SYS_BUS_DEVICE(sysbus_dev), 0, qdev_get_gpio_in(vms->gic, vms->irqmap[VIRT_ERROR_RECORD_DRAM]));
+
+    dev = qdev_new(TYPE_ERROR_RECORD_DRAM);
+    sysbus_dev = SYS_BUS_DEVICE(dev);
+    s = ERROR_RECORD_DRAM(dev);
+    s->type = CMN;
+    
+    sysbus_realize_and_unref(sysbus_dev, &error_fatal);
+    sysbus_mmio_map(sysbus_dev, 0, vms->memmap[VIRT_ERROR_RECORD_CMN].base);
+    sysbus_connect_irq(SYS_BUS_DEVICE(sysbus_dev), 0, qdev_get_gpio_in(vms->gic, vms->irqmap[VIRT_ERROR_RECORD_CMN]));
+}
+
 static void machvirt_init(MachineState *machine)
 {
     VirtMachineState *vms = VIRT_MACHINE(machine);
@@ -2508,6 +2538,7 @@ static void machvirt_init(MachineState *machine)
 
     create_pcie(vms);
     create_cxl_host_reg_region(vms);
+    create_error_record_dram(vms);
 
     if (aarch64 && firmware_loaded && virt_is_acpi_enabled(vms)) {
         vms->acpi_dev = create_acpi_ged(vms);

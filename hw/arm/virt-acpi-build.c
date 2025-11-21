@@ -60,6 +60,7 @@
 #include "system/tpm.h"
 #include "migration/vmstate.h"
 #include "hw/acpi/ghes.h"
+#include "hw/acpi/aest.h"
 #include "hw/acpi/viot.h"
 #include "hw/virtio/virtio-acpi.h"
 #include "target/arm/cpu.h"
@@ -243,6 +244,24 @@ static void acpi_dsdt_add_tpm(Aml *scope, VirtMachineState *vms)
     aml_append(scope, dev);
 }
 #endif
+
+static void acpi_dsdt_add_cmn(Aml *scope, VirtMachineState *vms)
+{
+    Aml *dev = aml_device("CMN0");
+    aml_append(dev, aml_name_decl("_HID", aml_string("ARMHC700")));
+    aml_append(dev, aml_name_decl("_UID", aml_int(0)));
+
+    Aml *crs = aml_resource_template();
+    aml_append(crs, aml_qword_memory(AML_POS_DECODE,
+                            AML_MIN_FIXED, AML_MAX_FIXED,
+                            AML_NON_CACHEABLE, AML_READ_WRITE,
+                            0xffffffffffffffffULL,
+                            vms->memmap[VIRT_ERROR_RECORD_CMN].base,
+                            vms->memmap[VIRT_ERROR_RECORD_CMN].base + 0x1000 * 4 - 1,
+                            0, 0x1000 * 4));
+    aml_append(dev, aml_name_decl("_CRS", crs));
+    aml_append(scope, dev);
+}
 
 #define ID_MAPPING_ENTRY_SIZE 20
 #define SMMU_V3_ENTRY_SIZE 68
@@ -1065,7 +1084,7 @@ build_dsdt(GArray *table_data, BIOSLinker *linker, VirtMachineState *vms)
                                      memmap[VIRT_PCDIMM_ACPI].base);
         }
     }
-
+    acpi_dsdt_add_cmn(scope, vms);
     acpi_dsdt_add_power_button(scope);
     aml_append(scope, aml_error_device());
 #ifdef CONFIG_TPM
@@ -1216,6 +1235,10 @@ void virt_acpi_build(VirtMachineState *vms, AcpiBuildTables *tables)
         }
     }
 
+    acpi_add_table(table_offsets, tables_blob);
+    acpi_build_aest(tables_blob, tables->aest, tables->linker,
+                        vms->oem_id, vms->oem_table_id);
+                        
     if (ms->numa_state->num_nodes > 0) {
         acpi_add_table(table_offsets, tables_blob);
         build_srat(tables_blob, tables->linker, vms);
@@ -1386,6 +1409,8 @@ void virt_acpi_setup(VirtMachineState *vms)
                              vms->fw_cfg, tables.hardware_errors);
     }
 
+    acpi_aest_add_fw_cfg(vms->fw_cfg, tables.aest);
+    
     build_state->rsdp_mr = acpi_add_rom_blob(virt_acpi_build_update,
                                              build_state, tables.rsdp,
                                              ACPI_BUILD_RSDP_FILE);

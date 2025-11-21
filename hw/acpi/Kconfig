@@ -51,6 +51,10 @@ config ACPI_APEI
     bool
     depends on ACPI
 
+config ACPI_AEST
+    bool
+    depends on ACPI
+
 config GHES_CPER
     bool
     depends on ACPI_APEI

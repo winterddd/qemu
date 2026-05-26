@@ -1163,6 +1163,7 @@ void virt_acpi_build(VirtMachineState *vms, AcpiBuildTables *tables)
     unsigned dsdt, xsdt;
     GArray *tables_blob = tables->table_data;
     MachineState *ms = MACHINE(vms);
+    uint8_t *u;
 
     table_offsets = g_array_new(false, true /* clear */,
                                         sizeof(uint32_t));
@@ -1281,6 +1282,14 @@ void virt_acpi_build(VirtMachineState *vms, AcpiBuildTables *tables)
         acpi_add_table(table_offsets, tables_blob);
         build_viot(ms, tables_blob, tables->linker, vms->virtio_iommu_bdf,
                    vms->oem_id, vms->oem_table_id);
+    }
+
+    /* Add tables supplied by user (if any) */
+    for (u = acpi_table_first(); u; u = acpi_table_next(u)) {
+        unsigned len = acpi_table_len(u);
+
+        acpi_add_table(table_offsets, tables_blob);
+        g_array_append_vals(tables_blob, u, len);
     }
 
     /* XSDT is pointed to by RSDP */

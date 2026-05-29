@@ -94,6 +94,7 @@
 #include "hw/cxl/cxl_host.h"
 #include "qemu/guest-random.h"
 #include "hw/arm/error_record_dram.h"
+#include "hw/arm/error_record_core.h"
 
 static GlobalProperty arm_virt_compat[] = {
     { TYPE_VIRTIO_IOMMU_PCI, "aw-bits", "48" },
@@ -665,6 +666,76 @@ static void fdt_add_gic_node(VirtMachineState *vms)
 
     qemu_fdt_setprop_cell(ms->fdt, nodename, "phandle", vms->gic_phandle);
     g_free(nodename);
+}
+
+/*
+ * Build the AEST DRAM memory nodes directly under the device-tree root,
+ * mirroring what the ACPI AEST table builder produces: 4 DRAM error-record
+ * nodes spaced ERROR_RECORD_DRAM_MMIO_SIZE apart, all sharing the same
+ * FHI SPI line wired in irqmap[VIRT_ERROR_RECORD_DRAM].
+ *
+ * Each resulting node looks like:
+ *
+ *   aest-dram0@90d0000 {
+ *       compatible           = "arm,aest-memory";
+ *       arm,interface-type   = <1>;
+ *       arm,group-format     = <0>;
+ *       arm,interface-flags  = <0x22>;
+ *       arm,num-records      = <4>;
+ *       arm,record-impl      = /bits/ 64 <0x0>;
+ *       arm,status-report    = /bits/ 64 <0x0>;
+ *       arm,addr-mode        = /bits/ 64 <0x0>;
+ *       arm,proximity-domain = <0>;
+ *       reg                  = <0x0 0x090d0000 0x0 0x1000>,
+ *                              <0x0 0x090d0800 0x0 0x200>,
+ *                              <0x0 0x090d0e00 0x0 0x100>;
+ *       reg-names            = "errblock", "fault-inject", "err-group";
+ *       interrupts           = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
+ *       interrupt-names      = "fhi";
+ *   };
+ */
+static void fdt_add_aest_node(const VirtMachineState *vms)
+{
+    MachineState *ms = MACHINE(vms);
+    hwaddr base = vms->memmap[VIRT_ERROR_RECORD_DRAM].base;
+    int irq = vms->irqmap[VIRT_ERROR_RECORD_DRAM];
+    /* concatenated null-separated string list for reg-names */
+    static const char regnames[] =
+        "errblock\0fault-inject\0err-group";
+    int i;
+
+    /*
+     * Add nodes in reverse order so that the lowest-address node ends
+     * up first in the finished device tree (libfdt prepends children).
+     */
+    for (i = 3; i >= 0; i--) {
+        hwaddr nbase = base + (hwaddr)i * ERROR_RECORD_DRAM_MMIO_SIZE;
+        char *nodename = g_strdup_printf("/aest-dram%d@%" PRIx64,
+                                         i, nbase);
+
+        qemu_fdt_add_subnode(ms->fdt, nodename);
+        qemu_fdt_setprop_string(ms->fdt, nodename, "compatible",
+                                "arm,aest-memory");
+        qemu_fdt_setprop_cell(ms->fdt, nodename, "arm,interface-type", 1);
+        qemu_fdt_setprop_cell(ms->fdt, nodename, "arm,group-format", 0);
+        qemu_fdt_setprop_cell(ms->fdt, nodename, "arm,interface-flags", 0x22);
+        qemu_fdt_setprop_cell(ms->fdt, nodename, "arm,num-records", 4);
+        qemu_fdt_setprop_u64(ms->fdt, nodename, "arm,record-impl", 0);
+        qemu_fdt_setprop_u64(ms->fdt, nodename, "arm,status-report", 0);
+        qemu_fdt_setprop_u64(ms->fdt, nodename, "arm,addr-mode", 0);
+        qemu_fdt_setprop_cell(ms->fdt, nodename, "arm,proximity-domain", 0);
+        qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "reg",
+                                     2, nbase,         2, 0x1000,
+                                     2, nbase + 0x800, 2, 0x200,
+                                     2, nbase + 0xe00, 2, 0x100);
+        qemu_fdt_setprop(ms->fdt, nodename, "reg-names",
+                         regnames, sizeof(regnames));
+        qemu_fdt_setprop_cells(ms->fdt, nodename, "interrupts",
+                               GIC_FDT_IRQ_TYPE_SPI, irq,
+                               GIC_FDT_IRQ_FLAGS_LEVEL_HI);
+        qemu_fdt_setprop_string(ms->fdt, nodename, "interrupt-names", "fhi");
+        g_free(nodename);
+    }
 }
 
 static void fdt_add_pmu_nodes(const VirtMachineState *vms)
@@ -2539,6 +2610,22 @@ static void machvirt_init(MachineState *machine)
     create_pcie(vms);
     create_cxl_host_reg_region(vms);
     create_error_record_dram(vms);
+    fdt_add_aest_node(vms);
+
+    /* Register on-core RAS system registers (ERRIDR_EL1, ERRSELR_EL1, etc.) */
+    error_record_core_register_cpus(smp_cpus, CORE_ERROR_RECORDS_PER_CPU);
+
+    /*
+     * Wire each CPU's on-core RAS FHI / ERI output lines into the GIC PPI
+     * inputs. Must be done after both error_record_core_register_cpus()
+     * (which allocates per-CPU state) and the GIC is realized.
+     */
+    for (unsigned int i = 0; i < smp_cpus; i++) {
+        int intidbase = NUM_IRQS + i * GIC_INTERNAL;
+        error_record_core_connect_irqs(i,
+            qdev_get_gpio_in(vms->gic, intidbase + CORE_RAS_FHI_PPI_INTID),
+            qdev_get_gpio_in(vms->gic, intidbase + CORE_RAS_ERI_PPI_INTID));
+    }
 
     if (aarch64 && firmware_loaded && virt_is_acpi_enabled(vms)) {
         vms->acpi_dev = create_acpi_ged(vms);

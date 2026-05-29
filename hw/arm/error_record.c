@@ -46,7 +46,7 @@ void error_record_inj_write(ErrorRecordGroup *group, int i, hwaddr addr, uint64_
 
 	*(((uint64_t *)inj) + (addr >> 3)) = val;
 
-	ERROR_RECORD_LOG("error_record_inj_write addr: %lx i %d j %d", addr, i, j);
+	ERROR_RECORD_LOG("error_record_inj_write addr: %lx i %d j %d record ctr %lx", addr, i, j, record->control.value);
 
 	if (addr == 0x8) {
 		record->status.value = val;
@@ -57,7 +57,9 @@ void error_record_inj_write(ErrorRecordGroup *group, int i, hwaddr addr, uint64_
 		if (record->status.av)
 			record->addr = 0x8400000043344521;
 		ERROR_RECORD_LOG("IRQ handler = %p\n", irq->handler);
-		qemu_set_irq(irq, 1);
+		
+		if ((record->control.fi))
+			qemu_set_irq(irq, 1);
 	}
 }
 

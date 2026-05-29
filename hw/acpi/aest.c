@@ -102,11 +102,10 @@ static void build_aest_interrupt(GArray *table_data, uint64_t gsiv)
 /* Build Generic Hardware Error Source version 2 (GHESv2) */
 static void build_aest_processor_node(GArray *table_data)
 {
-    return;
     //uint64_t node_offset, spec_offset, interface_offset, interrupt_offset;
     
     //node_offset = table_data->len;
-
+    return;
     /* Subtable Type */
     build_append_int_noprefix(table_data, 0, 1);
     /* Length */
@@ -162,7 +161,7 @@ static void build_aest_mem_interface(GArray *table_data, hwaddr base)
     /* Error Record Count */
     build_append_int_noprefix(table_data, 4, 4);
     /* Error Record Implemented */
-    build_append_int_noprefix(table_data, 0xFFFFFFFFFFFFFF, 8);
+    build_append_int_noprefix(table_data, 0xFFFFFFFFFFFFF0, 8);
     /* Error Status Reporting */
     build_append_int_noprefix(table_data, 0, 8);
     /* Addressing Mode */
@@ -220,7 +219,7 @@ static void build_aest_mem_node(GArray *table_data, hwaddr base)
 static void build_aest_cmn_spec(GArray *table_data, hwaddr node_base, hwaddr errgsr)
 {
     /* ACPI HID */
-    build_append_int_noprefix(table_data, 0x30303743484D5241, 8);
+    build_append_int_noprefix(table_data, 0x31303743484D5241ULL, 8);
     /* ACPI UID */
     build_append_int_noprefix(table_data, 0, 4);
 
